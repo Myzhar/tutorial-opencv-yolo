@@ -2,7 +2,7 @@
 
 Companion source code for the tutorial:
 
-### 📖 [Detecting Everyday Objects with YOLO, OpenCV DNN and CUDA](https://myzhar.tech/tutorials/opencv/yolo-object-detection-cuda/)
+## 📖 [Detecting Everyday Objects with YOLO, OpenCV DNN and CUDA](https://myzhar.tech/tutorials/opencv/yolo-object-detection-cuda/)
 
 Run a COCO-trained YOLO model in real time using nothing but **OpenCV** and an **NVIDIA® GPU**. No PyTorch at
 runtime, no Python at runtime if you do not want it: the `dnn` module loads an ONNX file, runs it through its
