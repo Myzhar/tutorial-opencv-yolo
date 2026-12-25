@@ -8,7 +8,7 @@ Run a COCO-trained YOLO model in real time with **OpenCV** and an **NVIDIA® GPU
 Python at runtime if you do not want it: the `dnn` module loads an ONNX file, runs it on the GPU, and hands you
 back a tensor.
 
-**Updated for OpenCV 5.1.0.** The code also has paths for OpenCV 5.0.0 and for 4.x from 4.12.
+**Updated for OpenCV 5.1.0.** The code also runs on OpenCV 5.0.0 and 4.12.0, both tested with CUDA 12.9.
 
 The tutorial explains the parts that are easy to get subtly wrong, and this repository holds the code it
 publishes, verbatim:
@@ -58,8 +58,10 @@ layer sends the whole network to the CPU. Two things to know about ONNX Runtime 
 - `cmake --install` does not copy the two ONNX Runtime libraries that enable CUDA. Copy them by hand, as shown in
   the [tutorial](https://myzhar.tech/tutorials/opencv/yolo-object-detection-cuda/#building-opencv-with-the-cuda-dnn-backend).
   If you see `CUDA EP unavailable` after `Warming up...`, inference is on the CPU.
-- The program can end with `corrupted double-linked list` while it is closing. The detections are complete by then,
-  but the exit code is not zero.
+- With CUDA active, expect the program to end with `corrupted double-linked list` while it is closing. The detections
+  are complete by then, but the exit code is not zero. The
+  [installation tutorial](https://myzhar.tech/tutorials/opencv/installing-opencv5-cuda-ubuntu/#44-optional-onnx-runtime-for-models-the-cuda-backend-cannot-run)
+  has a workaround.
 
 ## Quick start
 
