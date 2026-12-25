@@ -8,7 +8,7 @@
 # sample images in data/ (see data/download_samples.sh).
 #
 #   ./tests/run_tests.sh
-#   OpenCV_DIR=/usr/local/lib/cmake/opencv4 ./tests/run_tests.sh
+#   OpenCV_DIR=/opt/opencv-5.1.0/lib/cmake/opencv5 ./tests/run_tests.sh
 #
 set -euo pipefail
 

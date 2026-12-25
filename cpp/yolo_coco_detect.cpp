@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <exception>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -81,10 +82,15 @@ LetterboxInfo letterbox(const cv::Mat& src, cv::Mat& dst)
 
 cv::dnn::Net createNetwork(const std::string& modelPath, bool useCuda, bool fp16)
 {
-#if CV_VERSION_MAJOR >= 5
-    // OpenCV 5: ENGINE_AUTO resolves to the new engine, which is CPU-only.
-    // ENGINE_CLASSIC is the one that owns the CUDA backend.
+#if CV_VERSION_MAJOR == 5 && CV_VERSION_MINOR == 0
+    // OpenCV 5.0: only the classic engine has a CUDA backend.
     cv::dnn::Net net = cv::dnn::readNetFromONNX(modelPath, cv::dnn::ENGINE_CLASSIC);
+#elif CV_VERSION_MAJOR >= 5
+    // OpenCV 5.1: the built-in engine has no CUDA version of the Resize layer,
+    // so it would run all of YOLO on the CPU. ONNX Runtime can use the
+    // GPU. Without WITH_ONNXRUNTIME=ON, OpenCV warns and uses its own engine.
+    cv::dnn::Net net = cv::dnn::readNetFromONNX(
+        modelPath, useCuda ? cv::dnn::ENGINE_ORT : cv::dnn::ENGINE_AUTO);
 #else
     // OpenCV 4.x: a single engine, no parameter to pass.
     cv::dnn::Net net = cv::dnn::readNetFromONNX(modelPath);
@@ -144,7 +150,7 @@ std::vector<Detection> postprocess(const cv::Mat& output,
             continue;
         }
 
-        // Centre-based letterboxed pixels -> corner-based frame pixels.
+        // Center-based letterboxed pixels -> corner-based frame pixels.
         const float cx = row[0];
         const float cy = row[1];
         const float w  = row[2];
@@ -181,7 +187,7 @@ std::vector<Detection> postprocess(const cv::Mat& output,
     return detections;
 }
 
-/// Deterministic, well-separated colours via a golden-ratio walk around the hue circle.
+/// Deterministic, well-separated colors via a golden-ratio walk around the hue circle.
 cv::Scalar classColor(int classId)
 {
     const auto hue = static_cast<uchar>(std::fmod(classId * 0.61803398875 * 180.0, 180.0));
@@ -216,7 +222,7 @@ void draw(cv::Mat& frame, const std::vector<Detection>& detections)
     }
 }
 
-/// Everything the program does. Wrapped by main() so that an OpenCV error
+/// Everything the program does. Wrapped by main() so that an error
 /// (a missing model file, a graph it cannot parse) prints one clear line
 /// instead of terminating the process with an uncaught exception.
 int runDetector(int argc, char** argv)
@@ -277,7 +283,7 @@ int runDetector(int argc, char** argv)
     const int blobShape[4] = {1, 3, kInputSize, kInputSize};
     net.setInput(cv::Mat(4, blobShape, CV_32F, cv::Scalar(0)));
     net.forward();
-    std::cout << "Ready - inference on " << (useCuda ? "GPU" : "CPU")
+    std::cout << "Ready - requested device: " << (useCuda ? "GPU" : "CPU")
               << (useCuda && fp16 ? " (FP16)" : "") << ". Press 'q' to quit." << std::endl;
 
     cv::Mat frame;
@@ -293,8 +299,11 @@ int runDetector(int argc, char** argv)
                                                     cv::Size(kInputSize, kInputSize),
                                                     cv::Scalar(), /*swapRB=*/true,
                                                     /*crop=*/false);
+        const int64 inferenceStart = cv::getTickCount();
         net.setInput(blob);
         const cv::Mat output = net.forward();
+        const double inferenceMs =
+            static_cast<double>(cv::getTickCount() - inferenceStart) / cv::getTickFrequency() * 1000.0;
 
         const std::vector<Detection> detections = postprocess(output, info, frame.size());
         draw(frame, detections);
@@ -303,10 +312,6 @@ int runDetector(int argc, char** argv)
             static_cast<double>(cv::getTickCount() - loopStart) / cv::getTickFrequency();
         const double instant = 1.0 / std::max(elapsed, 1e-6);
         fps = (fps == 0.0) ? instant : 0.9 * fps + 0.1 * instant;
-
-        std::vector<double> timings;
-        const double inferenceMs =
-            static_cast<double>(net.getPerfProfile(timings)) / cv::getTickFrequency() * 1000.0;
 
         cv::putText(frame,
                     cv::format("%5.1f FPS | inference %5.1f ms | %zu objects",
@@ -335,9 +340,9 @@ int main(int argc, char** argv)
     {
         return runDetector(argc, argv);
     }
-    catch (const cv::Exception& e)
+    catch (const std::exception& e)      // cv::Exception and Ort::Exception
     {
-        std::cerr << "OpenCV error: " << e.what() << '\n';
+        std::cerr << "Error: " << e.what() << '\n';
         return 1;
     }
 }
