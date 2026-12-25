@@ -1,12 +1,14 @@
-# Detecting Everyday Objects with YOLO, OpenCV DNN and CUDA
+# YOLO Object Detection with OpenCV DNN, ONNX and CUDA
 
 Companion source code for the tutorial:
 
-## 📖 [Detecting Everyday Objects with YOLO, OpenCV DNN and CUDA](https://myzhar.tech/tutorials/opencv/yolo-object-detection-cuda/)
+## 📖 [YOLO Object Detection with OpenCV DNN, ONNX and CUDA](https://myzhar.tech/tutorials/opencv/yolo-object-detection-cuda/)
 
-Run a COCO-trained YOLO model in real time using nothing but **OpenCV** and an **NVIDIA® GPU**. No PyTorch at
-runtime, no Python at runtime if you do not want it: the `dnn` module loads an ONNX file, runs it through its
-CUDA backend, and hands you back a tensor.
+Run a COCO-trained YOLO model in real time with **OpenCV** and an **NVIDIA® GPU**. No PyTorch at runtime, no
+Python at runtime if you do not want it: the `dnn` module loads an ONNX file, runs it on the GPU, and hands you
+back a tensor.
+
+**Updated for OpenCV 5.1.0.** The code also has paths for OpenCV 5.0.0 and for 4.x from 4.12.
 
 The tutorial explains the parts that are easy to get subtly wrong, and this repository holds the code it
 publishes, verbatim:
@@ -14,7 +16,7 @@ publishes, verbatim:
 - the **letterbox** and its inverse, the single most common source of shifted boxes;
 - the `1 x 84 x 8400` output tensor and how to decode it;
 - per-class non-maximum suppression;
-- and the **OpenCV 5 engine trap**, where the rewritten DNN engine silently ignores your request for the GPU.
+- and the **OpenCV 5 engine trap**, where your request for the GPU ends up on the CPU.
 
 ## What is in here
 
@@ -32,13 +34,32 @@ that is a bug in this repository.
 
 ## Requirements
 
-- **OpenCV 4.12.0 or newer**, or 5.0.0. Earlier 4.x releases hit a layer-fusion bug that breaks YOLO11 on the
+- **OpenCV 5.1.0**, 5.0.0, or 4.x from 4.12.0. Earlier 4.x releases hit a layer-fusion bug that breaks YOLO11 on the
   CUDA backend ([opencv#26566](https://github.com/opencv/opencv/issues/26566), fixed in 4.12.0).
 - **Python 3.8+** with NumPy, or a **C++17** toolchain.
 - For GPU inference: an NVIDIA® GPU, the CUDA™ Toolkit and cuDNN, and an OpenCV **built from source** with
   `WITH_CUDA=ON WITH_CUDNN=ON OPENCV_DNN_CUDA=ON`. The `opencv-python` wheels on PyPI and the distribution
-  packages are all built without it; they accept `DNN_BACKEND_CUDA`, print one warning to stderr, and then run
+  packages are all built without it; they accept `DNN_BACKEND_CUDA`, print a warning to stderr, and then run
   on the CPU anyway. The tutorial walks through the build.
+
+### Which engine runs YOLO11 on the GPU
+
+The code selects the engine for you, but the OpenCV build must support it:
+
+| OpenCV | Engine used with CUDA | What the build needs |
+| :----- | :-------------------- | :------------------- |
+| 5.1.0  | `ENGINE_ORT` (ONNX Runtime) | Also `WITH_ONNXRUNTIME=ON` and `DOWNLOAD_ONNXRUNTIME_GPU=ON`; x86_64 only, CUDA 12.x from 12.8, cuDNN 9 |
+| 5.0.0  | `ENGINE_CLASSIC` | CUDA and cuDNN |
+| 4.12+  | The only one | CUDA and cuDNN |
+
+OpenCV 5.1's own CUDA backend cannot run YOLO11 yet: it has no CUDA version of the `Resize` layer, and one missing
+layer sends the whole network to the CPU. Two things to know about ONNX Runtime in OpenCV 5.1.0:
+
+- `cmake --install` does not copy the two ONNX Runtime libraries that enable CUDA. Copy them by hand, as shown in
+  the [tutorial](https://myzhar.tech/tutorials/opencv/yolo-object-detection-cuda/#building-opencv-with-the-cuda-dnn-backend).
+  If you see `CUDA EP unavailable` after `Warming up...`, inference is on the CPU.
+- The program can end with `corrupted double-linked list` while it is closing. The detections are complete by then,
+  but the exit code is not zero.
 
 ## Quick start
 
@@ -61,29 +82,29 @@ python3 python/yolo_coco_detect.py --model models/yolo11n.onnx --source 0
 python3 python/yolo_coco_detect.py --model models/yolo11n.onnx --source desk.mp4 \
         --classes person,cup,laptop,cell_phone,book
 
-# Half precision, for roughly a 1.5-2x speed-up on Turing and newer
+# Half precision: a moderate gain on 4.x and 5.0, no effect with ENGINE_ORT on 5.1
 python3 python/yolo_coco_detect.py --model models/yolo11n.onnx --fp16
 
 # Force CPU, to see what the GPU is buying you
 python3 python/yolo_coco_detect.py --model models/yolo11n.onnx --cpu
 ```
 
-Run the last two back to back: the difference between the `inference` figures in the overlay is the whole point
+Run the first and the last one back to back: the difference between the `inference` figures in the overlay is the whole point
 of the tutorial.
 
 ### C++
 
 ```bash
-cmake -S cpp -B cpp/build -D CMAKE_BUILD_TYPE=Release
+cmake -S cpp -B cpp/build -D CMAKE_BUILD_TYPE=Release \
+      -D OpenCV_DIR=/opt/opencv-5.1.0/lib/cmake/opencv5      # opencv4 for 4.x
 cmake --build cpp/build -j$(nproc)
 
 ./cpp/build/yolo_coco_detect models/yolo11n.onnx 0
 ./cpp/build/yolo_coco_detect models/yolo11n.onnx clip.mp4 --fp16
 ```
 
-If you built a CUDA-enabled OpenCV into `/usr/local` but the system also carries a `libopencv-dev` package,
-CMake will often pick the system one and your GPU will sit idle. Watch the `Building against OpenCV ...` line
-that the build prints, and pass `-D OpenCV_DIR=/usr/local/lib/cmake/opencv4` to be certain.
+Set `OpenCV_DIR` to the location of your CUDA build. Without it, CMake can pick the `libopencv-dev` package of the
+system, and your GPU will sit idle. Watch the `Building against OpenCV ...` line that the build prints.
 
 ## Tests
 
@@ -93,13 +114,13 @@ produce the same detections, that both match a golden reference, and that the C+
 ```bash
 ./tests/run_tests.sh
 # or, against a specific OpenCV:
-OpenCV_DIR=/usr/local/lib/cmake/opencv4 ./tests/run_tests.sh
+OpenCV_DIR=/opt/opencv-5.1.0/lib/cmake/opencv5 ./tests/run_tests.sh
 ```
 
 The reference in [`tests/expected_yolo11n.txt`](tests/expected_yolo11n.txt) was produced by **Ultralytics
 itself** running the same `yolo11n.onnx` through ONNX Runtime, so a passing run means this pipeline reproduces
-the upstream result rather than merely being self-consistent. Both implementations currently match it exactly,
-class for class and pixel for pixel, on both images.
+the upstream result rather than merely being self-consistent. With OpenCV 5.1.0, both
+implementations match it exactly, class for class and pixel for pixel, on both images.
 
 The checks run on the CPU, so they do not exercise the CUDA backend. Verifying the GPU path needs a
 CUDA-enabled OpenCV build; see the "Verifying that CUDA is really being used" section of the tutorial.

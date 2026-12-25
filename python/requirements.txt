@@ -1,8 +1,9 @@
 # Runtime dependencies for yolo_coco_detect.py
 #
 # NOTE: the `opencv-python` wheel on PyPI is built WITHOUT CUDA. It will accept
-# DNN_BACKEND_CUDA, print one warning to stderr, and then run on the CPU anyway.
-# For GPU inference you must build OpenCV from source with OPENCV_DNN_CUDA=ON;
-# see the "Getting OpenCV to actually use your GPU" section of the tutorial.
+# DNN_BACKEND_CUDA, print a warning to stderr, and then run on the CPU anyway.
+# For GPU inference you must build OpenCV from source with OPENCV_DNN_CUDA=ON,
+# and on OpenCV 5.1 also with WITH_ONNXRUNTIME=ON; see the "Building OpenCV with
+# the CUDA DNN backend" section of the tutorial.
 opencv-python>=4.12.0
 numpy>=1.24

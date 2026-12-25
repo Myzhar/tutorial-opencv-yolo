@@ -33,7 +33,7 @@ INPUT_SIZE = 640
 PAD_VALUE = 114
 
 def _class_color(class_id):
-    """Deterministic, well-separated colours via a golden-ratio walk around the
+    """Deterministic, well-separated colors via a golden-ratio walk around the
     hue circle. Same formula as the C++ version, so both draw identical boxes."""
     hue = int((class_id * 0.61803398875 * 180.0) % 180.0)
     bgr = cv2.cvtColor(np.uint8([[[hue, 200, 255]]]), cv2.COLOR_HSV2BGR)[0][0]
@@ -57,9 +57,16 @@ def build_network(model_path, use_cuda, fp16):
         sys.exit(f"Model file not found: {model_path}")
 
     if hasattr(cv2.dnn, "ENGINE_CLASSIC"):
-        # OpenCV 5: ENGINE_AUTO resolves to the new engine, which is CPU-only.
-        # ENGINE_CLASSIC is the one that owns the CUDA backend.
+        # OpenCV 5.0: only the classic engine has a CUDA backend.
         net = cv2.dnn.readNetFromONNX(model_path, cv2.dnn.ENGINE_CLASSIC)
+    elif use_cuda and hasattr(cv2.dnn, "ENGINE_ORT"):
+        # OpenCV 5.1: the built-in engine has no CUDA version of the Resize
+        # layer, so it would run all of YOLO on the CPU. ONNX Runtime can use the
+        # GPU. Without WITH_ONNXRUNTIME=ON, OpenCV warns and uses its own engine.
+        net = cv2.dnn.readNetFromONNX(model_path, cv2.dnn.ENGINE_ORT)
+    elif hasattr(cv2.dnn, "ENGINE_AUTO"):
+        # OpenCV 5.1 on the CPU: the default engine is the right one.
+        net = cv2.dnn.readNetFromONNX(model_path)
     else:
         # OpenCV 4.x: a single engine, no parameter to pass.
         net = cv2.dnn.readNetFromONNX(model_path)
@@ -218,7 +225,7 @@ def main():
     net.setInput(np.zeros((1, 3, INPUT_SIZE, INPUT_SIZE), dtype=np.float32))
     net.forward()
     target = "GPU" + (" (FP16)" if args.fp16 else "") if use_cuda else "CPU"
-    print(f"Ready - inference on {target}. Press 'q' to quit.")
+    print(f"Ready - requested device: {target}. Press 'q' to quit.")
 
     fps = 0.0
     while True:
@@ -231,8 +238,10 @@ def main():
         blob = cv2.dnn.blobFromImage(padded, scalefactor=1 / 255.0,
                                      size=(INPUT_SIZE, INPUT_SIZE),
                                      swapRB=True, crop=False)
+        inference_start = time.perf_counter()
         net.setInput(blob)
         output = net.forward()
+        inference_ms = (time.perf_counter() - inference_start) * 1000.0
 
         detections = postprocess(output, ratio, pad_left, pad_top, frame.shape,
                                  args.conf, args.nms, keep_ids)
@@ -241,7 +250,6 @@ def main():
         # Exponential moving average, so the number stays readable.
         instant = 1.0 / max(time.perf_counter() - loop_start, 1e-6)
         fps = instant if fps == 0.0 else 0.9 * fps + 0.1 * instant
-        inference_ms = net.getPerfProfile()[0] / cv2.getTickFrequency() * 1000.0
 
         cv2.putText(frame,
                     f"{fps:5.1f} FPS | inference {inference_ms:5.1f} ms | "
